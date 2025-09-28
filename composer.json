@@ -1,0 +1,21 @@
+{
+    "name": "adeela/user-discounts",
+    "description": "A Laravel package for user-level discounts",
+    "type": "library",
+    "autoload": {
+        "psr-4": {
+            "Adeela\\UserDiscounts\\": "src/"
+        }
+    },
+    "require": {
+        "php": "^7.4|^8.0",
+        "illuminate/support": "^8.0"
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Adeela\\UserDiscounts\\UserDiscountsServiceProvider"
+            ]
+        }
+    }
+}
