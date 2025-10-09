@@ -57,7 +57,7 @@ class DiscountService
 
         $userDiscount = UserDiscount::where('user_id', $user->id)
             ->where('discount_id', $discount->id)
-            ->where('used', false)
+            ->where('used', 0)
             ->first();
 
         return $userDiscount !== null;
@@ -73,14 +73,14 @@ class DiscountService
         }
 
         return DB::transaction(function() use ($user, $amount, $orderRef) {
-
+            // Get all eligible discounts
             $discounts = $user->discounts()
-                ->where('used', false)
-                ->where('active', true)
+                ->where('active', 1)
+                ->wherePivot('used', 0)
                 ->get()
                 ->filter(fn($discount) => $this->eligibleFor($user, $discount));
 
-            $stackingOrder = config('userdiscounts.stacking_order', 'highest_first');
+            $stackingOrder = config('user-discounts.stacking_order');
             if ($stackingOrder === 'highest_first') {
                 $discounts = $discounts->sortByDesc('value');
             } elseif ($stackingOrder === 'lowest_first') {
@@ -91,6 +91,7 @@ class DiscountService
 
             foreach ($discounts as $discount) {
 
+                // Skip if already applied to this order
                 $alreadyApplied = DiscountAudit::where('discount_id', $discount->id)
                     ->where('user_id', $user->id)
                     ->where('order_reference', $orderRef)
@@ -98,23 +99,28 @@ class DiscountService
 
                 if ($alreadyApplied) continue;
 
+                // Check usage limit
                 if ($discount->usage_limit) {
                     $usedCount = DiscountAudit::where('discount_id', $discount->id)
                         ->where('user_id', $user->id)
                         ->count();
+
                     if ($usedCount >= $discount->usage_limit) continue;
                 }
 
+                // Calculate discount value
                 $discountValue = $discount->type === 'percentage'
                     ? ($amount * ($discount->value / 100))
                     : $discount->value;
 
-                $maxCap = config('userdiscounts.max_percentage_cap', 50);
+                // Apply max cap for percentage discounts
+                $maxCap = config('user-discounts.max_percentage_cap');
                 if ($discount->type === 'percentage' && $discountValue > ($amount * $maxCap / 100)) {
                     $discountValue = $amount * $maxCap / 100;
                 }
 
-                $rounding = config('userdiscounts.rounding', 'round');
+                 // Apply rounding
+                $rounding = config('user-discounts.rounding');
                 switch ($rounding) {
                     case 'floor':
                         $discountValue = floor($discountValue);
@@ -129,25 +135,21 @@ class DiscountService
 
                 $totalDiscountValue += $discountValue;
 
-                UserDiscount::where('user_id', $user->id)
-                    ->where('discount_id', $discount->id)
-                    ->lockForUpdate()
-                    ->update(['used' => 1]);
+                // Mark the discount as used on pivot
+                $user->discounts()->updateExistingPivot($discount->id, ['used' => 1]);
 
-                DiscountAudit::firstOrCreate([
+                // Record the discount audit
+                DiscountAudit::create([
                     'discount_id'    => $discount->id,
                     'user_id'        => $user->id,
                     'order_reference'=> $orderRef,
-                ], [
-                    'applied_value'  => $discountValue,
+                    'applied_value'  => $discountValue
                 ]);
 
-                Event::dispatch(new DiscountAssigned($user, $discount));
+                Event::dispatch(new DiscountApplied($user, $discount, $orderRef, $discountValue));
             }
 
             return max($amount - $totalDiscountValue, 0);
         });
     }
-
-
 }

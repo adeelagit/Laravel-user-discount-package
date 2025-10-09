@@ -20,16 +20,11 @@ class UserDiscountsServiceProvider extends ServiceProvider
     {
         // Publish config for customization
         $this->publishes([
-            __DIR__.'/../config/userdiscounts.php' => config_path('userdiscounts.php'),
+            __DIR__.'/../config/user-discounts.php' => config_path('user-discounts.php'),
         ], 'config');
 
         // Publish migrations
         $this->loadMigrationsFrom(__DIR__.'/database/migrations');
-
-        // route for test
-        $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
-
-        $this->loadFactoriesFrom(__DIR__ . '/database/factories');
 
         Event::listen(
             DiscountAssigned::class,
@@ -53,11 +48,5 @@ class UserDiscountsServiceProvider extends ServiceProvider
                 'user_discounts'
             )->withPivot('used');
         });
-
-    }
-
-    public function register()
-    {
-        
     }
 }
